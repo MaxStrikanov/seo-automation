@@ -1,0 +1,379 @@
+{
+  "name": "SEO Game Data Automation",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "7466787b-871b-4b72-b9a6-c33e95a96a39",
+      "name": "Start",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1200,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT gameID, game_name, game_description FROM providers_games WHERE launch_enable = 1 LIMIT 10",
+        "options": {}
+      },
+      "id": "0ceba6e0-62ad-4761-917b-5a02fc44e0bc",
+      "name": "Get Games",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.4,
+      "position": [
+        -992,
+        -32
+      ],
+      "credentials": {
+        "mySql": {
+          "id": "dhDEsOm8O4uvmMtK",
+          "name": "MySQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "4ad6610a-894c-4307-b645-04bcd2921798",
+      "name": "Loop Over Games",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        -800,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1a2b3c4d",
+              "name": "languages",
+              "value": "=[\"en\", \"es\", \"fr\", \"de\", \"it\", \"pt\", \"ru\", \"ja\", \"zh\", \"ko\"]",
+              "type": "array"
+            },
+            {
+              "id": "2b3c4d5e",
+              "name": "gameID",
+              "value": "={{ $json.gameID }}",
+              "type": "number"
+            },
+            {
+              "id": "3c4d5e6f",
+              "name": "game_name",
+              "value": "={{ $json.game_name }}",
+              "type": "string"
+            },
+            {
+              "id": "4d5e6f7g",
+              "name": "game_description",
+              "value": "={{ $json.game_description }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b543dbfb-8a04-4168-bb02-d2fc6ac39415",
+      "name": "Set Languages",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        -592,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT lang_code FROM providers_games_seo WHERE game_id = {{ $json.gameID }}",
+        "options": {}
+      },
+      "id": "4844f831-27f5-4185-a85a-18a8957290ce",
+      "name": "Check Existing SEO",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.4,
+      "position": [
+        -400,
+        -32
+      ],
+      "credentials": {
+        "mySql": {
+          "id": "dhDEsOm8O4uvmMtK",
+          "name": "MySQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const languages = $input.first().json.languages;\nconst gameID = $input.first().json.gameID;\nconst game_name = $input.first().json.game_name;\nconst game_description = $input.first().json.game_description;\nconst existingLangs = $input.last().json.map(item => item.lang_code);\n\nconst missingLangs = languages.filter(lang => !existingLangs.includes(lang));\n\nreturn missingLangs.map(lang => ({\n  json: {\n    lang_code: lang,\n    gameID: gameID,\n    game_name: game_name,\n    game_description: game_description\n  }\n}));"
+      },
+      "id": "afab1b9b-afb1-4a1b-8fc9-860df4a404a2",
+      "name": "Find Missing Languages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -192,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d",
+              "leftValue": "={{ $json.lang_code }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f3f0853d-7794-4d73-87db-33f1982363f8",
+      "name": "Has Missing Languages",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        16,
+        -32
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "chat"
+      },
+      "id": "ccd1cc09-98a5-428a-b3ce-d9cf666b10ff",
+      "name": "Generate SEO with OpenAI",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.4,
+      "position": [
+        208,
+        -128
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const response = $input.first().json.message.content;\nconst gameData = $input.first().json;\n\nlet seoData;\ntry {\n  const jsonMatch = response.match(/\\{[\\s\\S]*\\}/);\n  seoData = JSON.parse(jsonMatch ? jsonMatch[0] : response);\n} catch (e) {\n  seoData = {\n    seo_title: gameData.game_name,\n    seo_description: gameData.game_name + ' - Play now',\n    seo_keywords: gameData.game_name,\n    seo_slug: gameData.game_name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),\n    h1_title: gameData.game_name,\n    og_title: gameData.game_name,\n    og_description: gameData.game_name,\n    twitter_title: gameData.game_name,\n    twitter_description: gameData.game_name\n  };\n}\n\nreturn [{\n  json: {\n    game_id: gameData.gameID,\n    lang_code: gameData.lang_code,\n    game_name: gameData.game_name,\n    game_description: gameData.game_description,\n    seo_title: seoData.seo_title,\n    seo_description: seoData.seo_description,\n    seo_keywords: seoData.seo_keywords,\n    seo_slug: seoData.seo_slug,\n    h1_title: seoData.h1_title,\n    og_title: seoData.og_title || seoData.seo_title,\n    og_description: seoData.og_description || seoData.seo_description,\n    twitter_title: seoData.twitter_title || seoData.seo_title,\n    twitter_description: seoData.twitter_description || seoData.seo_description\n  }\n}];"
+      },
+      "id": "a19d0279-2a5d-44d5-8dc9-122e7946cdfb",
+      "name": "Parse OpenAI Response",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        416,
+        -128
+      ]
+    },
+    {
+      "parameters": {
+        "table": "providers_games_seo",
+        "options": {}
+      },
+      "id": "0a683b73-5e70-4944-80f2-a72467937f93",
+      "name": "Insert SEO Data",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.4,
+      "position": [
+        608,
+        -128
+      ],
+      "credentials": {
+        "mySql": {
+          "id": "dhDEsOm8O4uvmMtK",
+          "name": "MySQL account"
+        }
+      }
+    },
+    {
+      "parameters": {},
+      "id": "1f493cf5-89ad-45da-8dfb-d18b52d71efc",
+      "name": "Wait 2 Seconds",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        816,
+        -128
+      ],
+      "webhookId": "wait-webhook-id"
+    },
+    {
+      "parameters": {},
+      "id": "b4806f12-bcc9-4391-b17c-5808df1290d0",
+      "name": "Loop Complete",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        208,
+        80
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Start": {
+      "main": [
+        [
+          {
+            "node": "Get Games",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Games": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Games",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Games": {
+      "main": [
+        [
+          {
+            "node": "Set Languages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Languages": {
+      "main": [
+        [
+          {
+            "node": "Check Existing SEO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Existing SEO": {
+      "main": [
+        [
+          {
+            "node": "Find Missing Languages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Missing Languages": {
+      "main": [
+        [
+          {
+            "node": "Has Missing Languages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Missing Languages": {
+      "main": [
+        [
+          {
+            "node": "Generate SEO with OpenAI",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop Complete",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate SEO with OpenAI": {
+      "main": [
+        [
+          {
+            "node": "Parse OpenAI Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse OpenAI Response": {
+      "main": [
+        [
+          {
+            "node": "Insert SEO Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert SEO Data": {
+      "main": [
+        [
+          {
+            "node": "Wait 2 Seconds",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait 2 Seconds": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Games",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Complete": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Games",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "48a17c3f-19f5-44a6-aef6-deb4f6991571",
+  "meta": {
+    "instanceId": "d77fb216452abe1c2da8816eddcd24088a4818d551e4dd58b4d47fe4d2b13c91"
+  },
+  "id": "AiEz1BPljw5HBgst",
+  "tags": []
+}
